@@ -23,6 +23,13 @@ function imageType(bytes: Uint8Array): string | null {
   return null;
 }
 
+function displayContributor(contributor: string): string {
+  const atIndex = contributor.lastIndexOf('@');
+  return atIndex > 0
+    ? `${contributor[0]}***${contributor.slice(atIndex)}`
+    : contributor;
+}
+
 Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response('ok', {headers: corsHeaders});
   if (request.method !== 'POST') return reply({error: 'Method not allowed.'}, 405);
@@ -67,7 +74,7 @@ Deno.serve(async request => {
         const {data, error} = await admin.storage.from('photos').createSignedUrl(photo.path, 3600);
         if (error) throw error;
         if (!data?.signedUrl) throw new Error(`No download URL for ${photo.path}.`);
-        return {...photo, url: data.signedUrl};
+        return {...photo, contributor: displayContributor(photo.contributor), url: data.signedUrl};
       }));
       return reply({album, photos: sharedPhotos});
     }
@@ -77,13 +84,14 @@ Deno.serve(async request => {
     }
     const form = await request.formData();
     const token = form.get('token');
-    const contributor = String(form.get('name') ?? '').trim().slice(0, 60);
+    const contributor = String(form.get('email') ?? '').trim().toLowerCase();
     const file = form.get('file');
     if (form.get('action') !== 'upload' || !isInviteToken(token)) {
       return reply({error: 'Invalid invitation link.'}, 400);
     }
-    if (!(file instanceof File) || file.size < 1 || file.size > maxPhotoSize || !contributor) {
-      return reply({error: 'Add your name and an image under 10 MB.'}, 400);
+    if (!(file instanceof File) || file.size < 1 || file.size > maxPhotoSize
+      || contributor.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contributor)) {
+      return reply({error: 'Add a valid email address and an image under 10 MB.'}, 400);
     }
 
     const {data: album, error: albumError} = await admin.from('albums')

@@ -80,6 +80,23 @@ function downloadName(name: string) {
   return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || 'memorylane-photo';
 }
 
+function displayContributor(contributor: string) {
+  const atIndex = contributor.lastIndexOf('@');
+  return atIndex > 0
+    ? `${contributor[0]}***${contributor.slice(atIndex)}`
+    : contributor;
+}
+
+function inviteTokenFromInput(value: string) {
+  const input = value.trim();
+  if (/^[a-f0-9]{32}$/i.test(input)) return input;
+  try {
+    return new URL(input, window.location.origin).pathname.match(/^\/invite\/([a-f0-9]{32})\/?$/i)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function ownerPhotos(albumId: string): Promise<Photo[]> {
   const client = getClient();
   const {data, error} = await client.from('photos')
@@ -121,9 +138,9 @@ function PhotoCard({photo, onDelete}: {photo: Photo; onDelete?: (photo: Photo) =
   }
 
   return <figure className="card space-y-2">
-    <img src={photo.url} alt={`Photo by ${photo.contributor}`} className="aspect-square w-full rounded-xl object-cover"/>
+    <img src={photo.url} alt={`Photo by ${displayContributor(photo.contributor)}`} className="aspect-square w-full rounded-xl object-cover"/>
     <figcaption className="flex items-center justify-between gap-2 text-sm">
-      <span>{photo.contributor}</span>
+      <span>{displayContributor(photo.contributor)}</span>
       <button className="underline" disabled={downloading} onClick={download}>{downloading ? 'Preparing…' : 'Download'}</button>
       {onDelete && <button className="underline" onClick={() => onDelete(photo)}>Delete</button>}
     </figcaption>
@@ -144,14 +161,35 @@ function BackendNotice() {
 }
 
 function Home() {
+  const navigate = useNavigate();
+  const [joinMessage, setJoinMessage] = useState('');
+
+  function joinInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const token = inviteTokenFromInput(fields(event).invite);
+    if (!token) {
+      setJoinMessage('Enter a valid invite link or invitation code.');
+      return;
+    }
+    navigate(`/invite/${token}`);
+  }
+
   return <>
     {!db && <BackendNotice/>}
     <section className="home-hero grid gap-8 py-8 md:grid-cols-2 md:items-center md:gap-4 md:py-12">
     <div className="home-copy">
       <p className="home-eyebrow">A little space for big memories</p>
       <h1 className="home-title">Every moment.<br/>Every perspective.<br/><span>One shared memory.</span></h1>
-      <p className="my-6 text-lg">Make an album for a reunion, road trip, graduation or any day worth keeping. Add photos and use its QR code to invite everyone to the same shared gallery.</p>
-      <Link className="btn" to="/dashboard">Create a memory <span aria-hidden="true">→</span></Link>
+      <p className="my-6 text-lg">Scan an album QR code or enter an invitation below to view and share photos. No account is needed to join. Create an account only if you want to organize albums.</p>
+      <section className="card max-w-md space-y-3">
+        <h2 className="text-xl">Join a shared album</h2>
+        <form onSubmit={joinInvite} className="space-y-3">
+          <input name="invite" placeholder="Paste an invite link or code" autoComplete="url" required/>
+          <button className="btn">Open album</button>
+        </form>
+        <p role="status">{joinMessage}</p>
+      </section>
+      <p className="mt-4"><Link className="underline" to="/dashboard">Create your own album</Link></p>
       <p className="home-local-note">{db ? 'Albums and photos are stored in shared cloud storage.' : 'Connect Supabase to enable shared albums.'}</p>
     </div>
     <div className="home-art" aria-hidden="true">
@@ -459,8 +497,10 @@ function Invite() {
     try {
       if (!album || !token) throw new Error('This invitation link is not valid.');
       if (!isOpen(album)) throw new Error('Uploads are closed for this album.');
-      const name = values.name.trim().slice(0, 60);
-      if (!name) throw new Error('Enter your name.');
+      const email = values.email.trim().toLowerCase();
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new Error('Enter a valid email address.');
+      }
       for (const [index, file] of files.entries()) {
         setMessage(`Uploading ${index + 1} of ${files.length}…`);
         try {
@@ -468,7 +508,7 @@ function Invite() {
           const form = new FormData();
           form.set('action', 'upload');
           form.set('token', token);
-          form.set('name', name);
+          form.set('email', email);
           form.set('file', new File([file], file.name, {type}));
           const {error} = await getClient().functions.invoke('guest', {body: form});
           if (error) throw new Error(await functionError(error));
@@ -496,7 +536,8 @@ function Invite() {
       <p>{album.description}</p>
       {isOpen(album) ? <form onSubmit={upload} className="space-y-3">
         <p>Add photos before {new Date(album.upload_deadline).toLocaleString()}.</p>
-        <input name="name" placeholder="Your name" maxLength={60} required/>
+        <input name="email" type="email" placeholder="Your email address" autoComplete="email" maxLength={254} required/>
+        <p className="text-sm">No account is needed. Your email is masked in the shared gallery and is not verified.</p>
         <input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy}
           onChange={event => {
             const input = event.currentTarget;
@@ -575,7 +616,7 @@ function App() {
         <Link to="/" className="text-xl font-serif">MemoryLane</Link>
         {session
           ? <span className="space-x-4"><Link to="/dashboard">Albums</Link><button onClick={signOut}>Log out</button></span>
-          : <Link to="/login">Log in</Link>}
+          : <Link to="/login">Organizer sign in</Link>}
       </nav>
       {authMessage && <p role="alert">{authMessage}</p>}
       <Routes>
