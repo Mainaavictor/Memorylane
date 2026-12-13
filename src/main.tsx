@@ -128,6 +128,23 @@ function PhotoCard({photo, onSelect}: {photo: Photo; onSelect: () => void}) {
   </figure>;
 }
 
+type PhotoGroup = {key: string; name: string; photos: Photo[]};
+
+function PhotoGroupCard({group, onSelect}: {group: PhotoGroup; onSelect: () => void}) {
+  const photo = group.photos[0];
+  const countLabel = `${group.photos.length} ${group.photos.length === 1 ? 'photo' : 'photos'}`;
+
+  return <figure className="card space-y-2">
+    <button type="button" className="block w-full text-left" aria-label={`View ${countLabel} by ${group.name}`} onClick={onSelect}>
+      <span className="relative block">
+        <img src={photo.url} alt={`Photo by ${group.name}`} className="aspect-square w-full rounded-xl object-cover"/>
+        <span className="absolute bottom-2 left-2 rounded-full bg-black/75 px-2 py-1 text-xs text-white">{countLabel}</span>
+      </span>
+    </button>
+    <figcaption className="text-sm">{group.name}</figcaption>
+  </figure>;
+}
+
 function PhotoPreview({photo, onBack, onDelete}: {
   photo: Photo;
   onBack: () => void;
@@ -179,18 +196,43 @@ function PhotoGallery({photos, onDelete, title, emptyMessage, onRefresh, refresh
   onRefresh: () => void;
   refreshLabel: string;
 }) {
-  const [selectedId, setSelectedId] = useState<string>();
-  const selectedPhoto = photos.find(photo => photo.id === selectedId);
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string>();
+  const [selectedPhotoId, setSelectedPhotoId] = useState<string>();
+  const groups = new Map<string, PhotoGroup>();
+  for (const photo of photos) {
+    const name = photo.contributor_name?.trim();
+    const key = name ? `name:${name.toLowerCase()}` : `photo:${photo.id}`;
+    const group = groups.get(key);
+    if (group) {
+      group.photos.push(photo);
+    } else {
+      groups.set(key, {key, name: photoContributor(photo), photos: [photo]});
+    }
+  }
+  const photoGroups = Array.from(groups.values());
+  const selectedGroup = photoGroups.find(group => group.key === selectedGroupKey);
+  const selectedPhoto = selectedGroup?.photos.find(photo => photo.id === selectedPhotoId);
 
   if (selectedPhoto) {
     return <PhotoPreview
       photo={selectedPhoto}
-      onBack={() => setSelectedId(undefined)}
+      onBack={() => setSelectedPhotoId(undefined)}
       onDelete={onDelete ? () => {
-        setSelectedId(undefined);
+        setSelectedPhotoId(undefined);
         onDelete(selectedPhoto);
       } : undefined}
     />;
+  }
+
+  if (selectedGroup) {
+    return <section className="space-y-3">
+      <button className="underline" onClick={() => setSelectedGroupKey(undefined)}>Back to shared photos</button>
+      <h2 className="text-2xl">Photos by {selectedGroup.name}</h2>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {selectedGroup.photos.map(photo =>
+          <PhotoCard key={photo.id} photo={photo} onSelect={() => setSelectedPhotoId(photo.id)}/>)}
+      </div>
+    </section>;
   }
 
   return <section>
@@ -200,7 +242,8 @@ function PhotoGallery({photos, onDelete, title, emptyMessage, onRefresh, refresh
     </div>
     {photos.length === 0 ? <p>{emptyMessage}</p>
       : <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {photos.map(photo => <PhotoCard key={photo.id} photo={photo} onSelect={() => setSelectedId(photo.id)}/>)}
+        {photoGroups.map(group =>
+          <PhotoGroupCard key={group.key} group={group} onSelect={() => setSelectedGroupKey(group.key)}/>)}
       </div>}
   </section>;
 }
