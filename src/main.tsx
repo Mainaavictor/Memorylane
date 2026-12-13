@@ -21,6 +21,7 @@ type Photo = {
   id: string;
   album_id: string;
   contributor: string;
+  contributor_name: string | null;
   created_at: string;
   file_name: string;
   file_type: string;
@@ -87,6 +88,10 @@ function displayContributor(contributor: string) {
     : contributor;
 }
 
+function photoContributor(photo: Photo) {
+  return photo.contributor_name || displayContributor(photo.contributor);
+}
+
 function inviteTokenFromInput(value: string) {
   const input = value.trim();
   if (/^[a-f0-9]{32}$/i.test(input)) return input;
@@ -100,7 +105,7 @@ function inviteTokenFromInput(value: string) {
 async function ownerPhotos(albumId: string): Promise<Photo[]> {
   const client = getClient();
   const {data, error} = await client.from('photos')
-    .select('id,album_id,contributor,created_at,file_name,file_type,file_size,path')
+    .select('id,album_id,contributor,contributor_name,created_at,file_name,file_type,file_size,path')
     .eq('album_id', albumId)
     .order('created_at', {ascending: false});
   if (error) throw error;
@@ -116,10 +121,10 @@ async function ownerPhotos(albumId: string): Promise<Photo[]> {
 
 function PhotoCard({photo, onSelect}: {photo: Photo; onSelect: () => void}) {
   return <figure className="card space-y-2">
-    <button type="button" className="block w-full text-left" aria-label={`Preview photo by ${displayContributor(photo.contributor)}`} onClick={onSelect}>
-      <img src={photo.url} alt={`Photo by ${displayContributor(photo.contributor)}`} className="aspect-square w-full rounded-xl object-cover"/>
+    <button type="button" className="block w-full text-left" aria-label={`Preview photo by ${photoContributor(photo)}`} onClick={onSelect}>
+      <img src={photo.url} alt={`Photo by ${photoContributor(photo)}`} className="aspect-square w-full rounded-xl object-cover"/>
     </button>
-    <figcaption className="text-sm">{displayContributor(photo.contributor)}</figcaption>
+    <figcaption className="text-sm">{photoContributor(photo)}</figcaption>
   </figure>;
 }
 
@@ -153,9 +158,9 @@ function PhotoPreview({photo, onBack, onDelete}: {
   return <section className="space-y-3">
     <button className="underline" onClick={onBack}>Back to photos</button>
     <figure className="card space-y-3">
-      <img src={photo.url} alt={`Photo by ${displayContributor(photo.contributor)}`} className="max-h-[70vh] w-full rounded-xl object-contain"/>
+      <img src={photo.url} alt={`Photo by ${photoContributor(photo)}`} className="max-h-[70vh] w-full rounded-xl object-contain"/>
       <figcaption className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <span>{displayContributor(photo.contributor)}</span>
+        <span>{photoContributor(photo)}</span>
         <span className="flex gap-4">
           <button className="underline" disabled={downloading} onClick={download}>{downloading ? 'Preparing…' : 'Download'}</button>
           {onDelete && <button className="underline" onClick={onDelete}>Delete</button>}
@@ -547,7 +552,11 @@ function Invite() {
     try {
       if (!album || !token) throw new Error('This invitation link is not valid.');
       if (!isOpen(album)) throw new Error('Uploads are closed for this album.');
-      const email = values.email.trim().toLowerCase();
+      const name = String(values.name ?? '').trim();
+      if (!name || name.length > 100) {
+        throw new Error('Enter your name (up to 100 characters).');
+      }
+      const email = String(values.email ?? '').trim().toLowerCase();
       if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         throw new Error('Enter a valid email address.');
       }
@@ -558,6 +567,7 @@ function Invite() {
           const form = new FormData();
           form.set('action', 'upload');
           form.set('token', token);
+          form.set('name', name);
           form.set('email', email);
           form.set('file', new File([file], file.name, {type}));
           const {error} = await getClient().functions.invoke('guest', {body: form});
@@ -586,8 +596,9 @@ function Invite() {
       <p>{album.description}</p>
       {isOpen(album) ? <form onSubmit={upload} className="space-y-3">
         <p>Add photos before {new Date(album.upload_deadline).toLocaleString()}.</p>
+        <input name="name" type="text" placeholder="Your name" autoComplete="name" maxLength={100} required/>
         <input name="email" type="email" placeholder="Your email address" autoComplete="email" maxLength={254} required/>
-        <p className="text-sm">No account is needed. Your email is masked in the shared gallery and is not verified.</p>
+        <p className="text-sm">No account is needed. Your name appears in the shared gallery. Your email is masked from gallery viewers and is not verified.</p>
         <input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy}
           onChange={event => {
             const input = event.currentTarget;

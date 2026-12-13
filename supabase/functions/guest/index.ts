@@ -62,7 +62,7 @@ Deno.serve(async request => {
       if (!album) return reply({error: 'This invitation link is not valid.'}, 404);
 
       const {data: photos, error: photosError} = await admin.from('photos')
-        .select('id,album_id,contributor,created_at,file_name,file_type,file_size,path')
+        .select('id,album_id,contributor,contributor_name,created_at,file_name,file_type,file_size,path')
         .eq('album_id', album.id)
         .order('created_at', {ascending: false});
       if (photosError) {
@@ -84,14 +84,20 @@ Deno.serve(async request => {
     }
     const form = await request.formData();
     const token = form.get('token');
+    const contributorName = String(form.get('name') ?? '').trim();
     const contributor = String(form.get('email') ?? '').trim().toLowerCase();
     const file = form.get('file');
     if (form.get('action') !== 'upload' || !isInviteToken(token)) {
       return reply({error: 'Invalid invitation link.'}, 400);
     }
-    if (!(file instanceof File) || file.size < 1 || file.size > maxPhotoSize
-      || contributor.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contributor)) {
-      return reply({error: 'Add a valid email address and an image under 10 MB.'}, 400);
+    if (!contributorName || contributorName.length > 100) {
+      return reply({error: 'Enter your name (up to 100 characters).'}, 400);
+    }
+    if (contributor.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contributor)) {
+      return reply({error: 'Enter a valid email address.'}, 400);
+    }
+    if (!(file instanceof File) || file.size < 1 || file.size > maxPhotoSize) {
+      return reply({error: 'Add an image under 10 MB.'}, 400);
     }
 
     const {data: album, error: albumError} = await admin.from('albums')
@@ -133,6 +139,7 @@ Deno.serve(async request => {
     const {error: insertError} = await admin.from('photos').insert({
       album_id: album.id,
       contributor,
+      contributor_name: contributorName,
       file_name: file.name.slice(0, 255) || `photo.${extension}`,
       path,
       file_type: type,
