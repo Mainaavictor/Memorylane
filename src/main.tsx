@@ -200,8 +200,10 @@ function PhotoGallery({photos, onDelete, title, emptyMessage, onRefresh, refresh
   const [selectedPhotoId, setSelectedPhotoId] = useState<string>();
   const groups = new Map<string, PhotoGroup>();
   for (const photo of photos) {
-    const name = photo.contributor_name?.trim();
-    const key = name ? `name:${name.toLowerCase()}` : `photo:${photo.id}`;
+    const name = photo.contributor_name?.trim().replace(/\s+/g, ' ');
+    const key = name
+      ? `name:${name.toLowerCase()}`
+      : `email:${photo.contributor.trim().toLowerCase()}`;
     const group = groups.get(key);
     if (group) {
       group.photos.push(photo);
@@ -324,10 +326,16 @@ function Auth() {
       const client = getClient();
       const credentials = {email: values.email, password: values.password};
       const {data, error} = register
-        ? await client.auth.signUp(credentials)
+        ? await client.auth.signUp({
+          ...credentials,
+          options: {emailRedirectTo: new URL('/dashboard', window.location.origin).toString()},
+        })
         : await client.auth.signInWithPassword(credentials);
       if (error) throw error;
-      setMessage(data.session ? 'You are signed in.' : 'Check your email to confirm your account.');
+      if (!register && !data.session) throw new Error('Sign-in did not create an active session.');
+      setMessage(data.session
+        ? 'You are signed in.'
+        : 'Check your email to verify your account. You will be signed in automatically after verification.');
     } catch (error) {
       setMessage(errorMessage(error));
     }
