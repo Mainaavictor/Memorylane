@@ -114,7 +114,20 @@ async function ownerPhotos(albumId: string): Promise<Photo[]> {
   }));
 }
 
-function PhotoCard({photo, onDelete}: {photo: Photo; onDelete?: (photo: Photo) => void}) {
+function PhotoCard({photo, onSelect}: {photo: Photo; onSelect: () => void}) {
+  return <figure className="card space-y-2">
+    <button type="button" className="block w-full text-left" aria-label={`Preview photo by ${displayContributor(photo.contributor)}`} onClick={onSelect}>
+      <img src={photo.url} alt={`Photo by ${displayContributor(photo.contributor)}`} className="aspect-square w-full rounded-xl object-cover"/>
+    </button>
+    <figcaption className="text-sm">{displayContributor(photo.contributor)}</figcaption>
+  </figure>;
+}
+
+function PhotoPreview({photo, onBack, onDelete}: {
+  photo: Photo;
+  onBack: () => void;
+  onDelete?: () => void;
+}) {
   const [downloading, setDownloading] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -137,15 +150,54 @@ function PhotoCard({photo, onDelete}: {photo: Photo; onDelete?: (photo: Photo) =
     }
   }
 
-  return <figure className="card space-y-2">
-    <img src={photo.url} alt={`Photo by ${displayContributor(photo.contributor)}`} className="aspect-square w-full rounded-xl object-cover"/>
-    <figcaption className="flex items-center justify-between gap-2 text-sm">
-      <span>{displayContributor(photo.contributor)}</span>
-      <button className="underline" disabled={downloading} onClick={download}>{downloading ? 'Preparing…' : 'Download'}</button>
-      {onDelete && <button className="underline" onClick={() => onDelete(photo)}>Delete</button>}
-    </figcaption>
-    {message && <p role="alert" className="text-sm">{message}</p>}
-  </figure>;
+  return <section className="space-y-3">
+    <button className="underline" onClick={onBack}>Back to photos</button>
+    <figure className="card space-y-3">
+      <img src={photo.url} alt={`Photo by ${displayContributor(photo.contributor)}`} className="max-h-[70vh] w-full rounded-xl object-contain"/>
+      <figcaption className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <span>{displayContributor(photo.contributor)}</span>
+        <span className="flex gap-4">
+          <button className="underline" disabled={downloading} onClick={download}>{downloading ? 'Preparing…' : 'Download'}</button>
+          {onDelete && <button className="underline" onClick={onDelete}>Delete</button>}
+        </span>
+      </figcaption>
+      {message && <p role="alert" className="text-sm">{message}</p>}
+    </figure>
+  </section>;
+}
+
+function PhotoGallery({photos, onDelete, title, emptyMessage, onRefresh, refreshLabel}: {
+  photos: Photo[];
+  onDelete?: (photo: Photo) => void;
+  title: string;
+  emptyMessage: string;
+  onRefresh: () => void;
+  refreshLabel: string;
+}) {
+  const [selectedId, setSelectedId] = useState<string>();
+  const selectedPhoto = photos.find(photo => photo.id === selectedId);
+
+  if (selectedPhoto) {
+    return <PhotoPreview
+      photo={selectedPhoto}
+      onBack={() => setSelectedId(undefined)}
+      onDelete={onDelete ? () => {
+        setSelectedId(undefined);
+        onDelete(selectedPhoto);
+      } : undefined}
+    />;
+  }
+
+  return <section>
+    <div className="mb-3 flex items-center justify-between">
+      <h2 className="text-2xl">{title}</h2>
+      <button className="underline" onClick={onRefresh}>{refreshLabel}</button>
+    </div>
+    {photos.length === 0 ? <p>{emptyMessage}</p>
+      : <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {photos.map(photo => <PhotoCard key={photo.id} photo={photo} onSelect={() => setSelectedId(photo.id)}/>)}
+      </div>}
+  </section>;
 }
 
 function fields(event: FormEvent<HTMLFormElement>) {
@@ -442,16 +494,14 @@ function AlbumPage() {
         <p role="status">{message}</p>
       </div>
     </div>
-    <section>
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-2xl">Photos</h2>
-        <button className="underline" onClick={() => setRefresh(value => value + 1)}>Refresh</button>
-      </div>
-      {photos.length === 0 ? <p>No photos yet. Share the QR code to collect some.</p>
-        : <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {photos.map(photo => <PhotoCard key={photo.id} photo={photo} onDelete={deletePhoto}/>)}
-        </div>}
-    </section>
+    <PhotoGallery
+      photos={photos}
+      onDelete={deletePhoto}
+      title="Photos"
+      emptyMessage="No photos yet. Share the QR code to collect some."
+      onRefresh={() => setRefresh(value => value + 1)}
+      refreshLabel="Refresh"
+    />
   </div>;
 }
 
@@ -556,16 +606,13 @@ function Invite() {
       <p role="status">{message}</p>
       <p className="text-sm">Anyone with this invite link can view and download the shared photos.</p>
     </section>
-    <section>
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-2xl">Shared photos</h2>
-        <button className="underline" onClick={() => setRefresh(value => value + 1)}>Refresh photos</button>
-      </div>
-      {photos.length === 0 ? <p>No photos yet. Add the first one above.</p>
-        : <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {photos.map(photo => <PhotoCard key={photo.id} photo={photo}/>)}
-        </div>}
-    </section>
+    <PhotoGallery
+      photos={photos}
+      title="Shared photos"
+      emptyMessage="No photos yet. Add the first one above."
+      onRefresh={() => setRefresh(value => value + 1)}
+      refreshLabel="Refresh photos"
+    />
   </div>;
 }
 
